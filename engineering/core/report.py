@@ -36,6 +36,13 @@ body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
                  border-radius: 6px; font-size: 13px; }
 .suite-title { font-size: 15px; font-weight: 700; margin: 22px 0 8px; color: #374151; }
 .subgroup-title { font-size: 13px; font-weight: 600; margin: 12px 0 6px 14px; color: #4b5563; }
+.cat-table { width: 100%; border-collapse: collapse; background: #fff; font-size: 12.5px; margin: 8px 0 14px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.cat-table th, .cat-table td { border: 1px solid #d8dfeb; padding: 5px 10px; text-align: center; }
+.cat-table th { background: #e3edfc; color: #1e3a8a; font-weight: 600; }
+.cat-table td:first-child { text-align: left; }
+.cat-table tr.cat-main td:first-child { font-weight: 700; color: #111827; }
+.cat-table tr.cat-sub td:first-child { padding-left: 26px; color: #4b5563; font-weight: 500; }
+.cat-table tr.cat-sub td { background: #f8fafc; }
 .case { background: #fff; border-radius: 8px; margin-bottom: 10px;
         box-shadow: 0 1px 2px rgba(0,0,0,.06); overflow: hidden; }
 .case-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; }
@@ -244,6 +251,40 @@ def render_html(collector: Collector, meta: dict[str, Any],
         ]
     )
 
+    # 功能测试项结果汇总表（14 主项 + 采样与输出预算的 7 个参数子测试点，同一表内）
+    def _cat_stats(rs: list[CaseRecord]) -> dict:
+        n_total = len(rs)
+        n_pass = sum(1 for r in rs if r.outcome == "passed")
+        n_fail = sum(1 for r in rs if r.outcome == "failed")
+        n_err = sum(1 for r in rs if r.outcome == "error")
+        n_skip = sum(1 for r in rs if r.outcome == "skipped")
+        n_soft = sum(1 for r in rs for a in r.assertions if a.soft and not a.passed)
+        rate = round(n_pass / (n_total - n_skip) * 100, 2) if (n_total - n_skip) else 0.0
+        return {"total": n_total, "passed": n_pass, "failed": n_fail,
+                "error": n_err, "skipped": n_skip, "soft": n_soft, "rate": rate}
+
+    def _cat_row(name: str, st: dict, indent: bool = False) -> str:
+        cls = "cat-sub" if indent else "cat-main"
+        return (f"<tr class='{cls}'><td>{_esc(name)}</td><td>{st['total']}</td>"
+                f"<td class='ok'>{st['passed']}</td><td class='ng'>{st['failed']}</td>"
+                f"<td>{st['error']}</td><td>{st['skipped']}</td>"
+                f"<td class='warn'>{st['soft']}</td><td>{st['rate']}%</td></tr>")
+
+    cat_rows = []
+    for suite, records in suites.items():
+        st = _cat_stats(records)
+        cat_rows.append(_cat_row(suite, st))
+        if suite == "采样与输出预算" and case_subgroup:
+            subs: dict[str, list[CaseRecord]] = {}
+            for r in records:
+                sg = case_subgroup(r.suite, r.case_id)
+                if sg:
+                    subs.setdefault(sg, []).append(r)
+            for sg in SUBGROUP_ORDER:
+                if sg in subs:
+                    cat_rows.append(_cat_row("└ " + sg, _cat_stats(subs[sg]), indent=True))
+    cat_rows = "".join(cat_rows)
+
     suite_blocks = []
     for suite, records in suites.items():
         n_pass = sum(1 for r in records if r.outcome == "passed")
@@ -293,6 +334,11 @@ def render_html(collector: Collector, meta: dict[str, Any],
 </div>
 <div class="container">
   <div class="summary">{stat_cards}</div>
+  <h2>功能测试项结果汇总</h2>
+  <table class="cat-table">
+    <tr><th>测试项</th><th>用例数</th><th>通过</th><th>失败</th><th>错误</th><th>跳过</th><th>软性警告</th><th>通过率</th></tr>
+    {cat_rows}
+  </table>
   <div class="toolbar">
     <button class="active" data-status="all" onclick="filterCases('all', this)">全部</button>
     <button data-status="passed" onclick="filterCases('passed', this)">通过</button>

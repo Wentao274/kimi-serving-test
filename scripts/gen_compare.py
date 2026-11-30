@@ -49,6 +49,13 @@ body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; ma
 h2 { font-size: 15px; margin: 20px 0 8px; color: #374151; }
 .suite-title { font-size: 15px; font-weight: 700; margin: 22px 0 8px; color: #374151; }
 .subgroup-title { font-size: 13px; font-weight: 600; margin: 12px 0 6px 14px; color: #4b5563; }
+.cat-table { width: 100%; border-collapse: collapse; background: #fff; font-size: 12.5px; margin: 8px 0 14px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.cat-table th, .cat-table td { border: 1px solid #d8dfeb; padding: 5px 10px; text-align: center; }
+.cat-table th { background: #e3edfc; color: #1e3a8a; font-weight: 600; }
+.cat-table td:first-child { text-align: left; }
+.cat-table tr.cat-main td:first-child { font-weight: 700; color: #111827; }
+.cat-table tr.cat-sub td:first-child { padding-left: 26px; color: #4b5563; font-weight: 500; }
+.cat-table tr.cat-sub td { background: #f8fafc; }
 table.sum { border-collapse: collapse; background: #fff; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 table.sum th, table.sum td { border: 1px solid #d8dfeb; padding: 6px 14px; text-align: left; }
 table.sum th { background: #e3edfc; color: #1e3a8a; }
@@ -386,6 +393,38 @@ def render_dual(vrec, orec, vsum, osum, vmeta, ometa, model: str, stamp: str) ->
         f"<span>生成时间: <code>{time.strftime('%Y-%m-%d %H:%M:%S')}</code></span>",
     ])
 
+    # 功能测试项结果汇总（14 主项 + 采样与输出预算的 7 个参数子测试点，同一表内）
+    def _dcat_stats(cases: list) -> dict:
+        st = {"total": len(cases), "both_pass": 0, "vendor_only_fail": 0,
+              "official_only_fail": 0, "both_fail": 0, "other": 0}
+        for _, _, _, status in cases:
+            st[status] = st.get(status, 0) + 1
+        return st
+
+    def _dcat_row(name: str, st: dict, indent: bool = False) -> str:
+        cls = "cat-sub" if indent else "cat-main"
+        return (f"<tr class='{cls}'><td>{_esc(name)}</td><td>{st['total']}</td>"
+                f"<td class='ok'>{st['both_pass']}</td><td class='ng'>{st['vendor_only_fail']}</td>"
+                f"<td class='ng'>{st['official_only_fail']}</td><td class='ng'>{st['both_fail']}</td>"
+                f"<td class='ng'>{st.get('vendor_fail_official_skip', 0)}</td>"
+                f"<td class='ng'>{st.get('official_fail_vendor_skip', 0)}</td>"
+                f"<td>{st['other']}</td></tr>")
+
+    cat_rows = []
+    for suite, cases in suites.items():
+        st = _dcat_stats(cases)
+        cat_rows.append(_dcat_row(suite, st))
+        if suite == "采样与输出预算" and case_subgroup:
+            subs: dict[str, list] = {}
+            for cid, v, o, status in cases:
+                sg = case_subgroup((v or o).get("suite", "") if (v or o) else "", cid)
+                if sg:
+                    subs.setdefault(sg, []).append((cid, v, o, status))
+            for sg in SUBGROUP_ORDER:
+                if sg in subs:
+                    cat_rows.append(_dcat_row("└ " + sg, _dcat_stats(subs[sg]), indent=True))
+    cat_rows = "".join(cat_rows)
+
     total_cases = sum(cats.values())
     stat_cards = "".join(
         f"<div class='stat {cls}' onclick=\"filterByCard('{st}')\" title='点击过滤'><div class='num'>{num}</div><div class='lbl'>{lbl}</div></div>"
@@ -411,6 +450,11 @@ def render_dual(vrec, orec, vsum, osum, vmeta, ometa, model: str, stamp: str) ->
 <div class="header"><h1>{_esc(model)} — 供应商 vs 官方 对比报告</h1><div class="meta">{meta_rows}</div></div>
 <div class="container">
 <div class="summary">{stat_cards}</div>
+<h2>功能测试项结果汇总</h2>
+<table class="cat-table">
+<tr><th>测试项</th><th>用例数</th><th>双均通过</th><th>仅供应商失败</th><th>仅官方失败</th><th>双均失败</th><th>供应商失败(官方跳过)</th><th>官方失败(供应商跳过)</th><th>其他</th></tr>
+{cat_rows}
+</table>
 <h2>供应商 vs 官方 对比汇总</h2>
 <table class="sum">
 <tr><th></th><th>总用例</th><th>通过</th><th>失败</th><th>跳过</th><th>通过率</th></tr>
