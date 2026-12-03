@@ -1,7 +1,8 @@
-"""3.2 max_tokens：边界值（0、负数、超出官方上限 131072 的极大值）、显式小值生效、
+"""3.2 max_tokens：边界值（0、负数、超出官方文档上限 1048576 的极大值）、显式小值生效、
 包含/不含思维链的计数定义差异、max_completion_tokens 兼容性（见 3.1 模型特有特性）。
 
-对齐官方（kimi-k3.1-pro）：max_tokens 默认/上限 131072，显式传 >131072 应被拒绝（4xx）。
+对齐官方（kimi-k3.1-pro）最新实测（2026-12-03）：显式传极大值 1048577 不被拒绝，
+服务端内部按模型能力截断，返回 200 并正常生成（finish_reason=stop）。
 """
 
 from __future__ import annotations
@@ -38,11 +39,18 @@ def test_32_06_max_tokens为负数(client, rec):
 
 
 def test_32_06_max_tokens极大值(client, rec):
-    """max_tokens：显式传 1048577（>官方最大可设置 1048576）→ 4xx（拒绝超出官方上限）"""
+    """max_tokens：显式传 1048577（>官方文档上限 1048576）→ 2xx 接受并正常生成。
+
+    最新实测（2026-12-03，AlayaNew kimi-k3.1 与 Kimi 官方 kimi-k3.1-pro 一致）：
+    超出文档上限的 max_tokens 不再被拒绝，服务端内部按模型能力截断，
+    返回 200、finish_reason=stop、正常输出内容。
+    """
     req = {"model": client.model, "max_tokens": 1048577,
            "messages": [{"role": "user", "content": "用一句话介绍广州。"}]}
     r = send(client, rec, req)
-    expect_4xx(rec, "max_tokens=1048577（>1048576）", r)
+    expect_common_ok(rec, r)
+    rec.expect("finish_reason 为终态 stop（自然完成，未被截断）",
+               r.finish_reason == "stop", f"finish_reason={r.finish_reason!r}")
 
 
 def test_32_06_显式小值64生效(client, rec):
