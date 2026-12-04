@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from engineering.core.client import VendorClient
-from engineering.core.config import Settings, from_pytest_config
+from engineering.core.config import (RUN_LABEL_DISPLAY, Settings,
+                                     from_pytest_config, safe_run_label)
 from engineering.core.recorder import CaseRecord, Collector
 from engineering.core.report import render_html
 
@@ -30,6 +31,8 @@ def pytest_addoption(parser):
     group.addoption("--timeout", type=float, default=None, help="单请求读超时秒数，默认 600")
     group.addoption("--include-heavy", action="store_true", help="运行重负载用例（如 #4 全量 131072 生成）")
     group.addoption("--report-dir", default=None, help="报告输出目录，默认 reports/")
+    group.addoption("--run-label", default=None,
+                    help="运行侧标签（vendor/official），拼入报告文件名与报告头，或 KST_RUN_LABEL")
 
 
 def pytest_configure(config):
@@ -138,10 +141,12 @@ def pytest_sessionfinish(session, exitstatus):
     out_dir.mkdir(parents=True, exist_ok=True)
 
     data_path = out_dir / "report_data.json"
-    # 报告命名：<model>_report_<yyyymmddhhmmss>.html（具备识别性）
+    # 报告命名：<model>[_<运行侧标签>]_engineering_report_<yyyymmddhhmmss>.html（具备识别性）
     safe_model = "".join(c if (c.isalnum() or c in "._-") else "_" for c in (settings.model if settings else "model"))
+    run_label = settings.run_label if settings else ""
+    label_seg = f"{safe_run_label(run_label)}_" if safe_run_label(run_label) else ""
     file_stamp = stamp.replace("_", "")
-    html_path = out_dir / f"{safe_model}_engineering_report_{file_stamp}.html"
+    html_path = out_dir / f"{safe_model}_{label_seg}engineering_report_{file_stamp}.html"
 
     # 部署版本（若响应头含 X-Msh-ProviderDeployId 则记录，取自供应商真实响应）
     deploy_id = ""
@@ -159,6 +164,8 @@ def pytest_sessionfinish(session, exitstatus):
         "结束时间": collector.finished_at,
         "含重负载用例": "是" if (settings and settings.include_heavy) else "否",
     }
+    if run_label:
+        meta["运行侧"] = RUN_LABEL_DISPLAY.get(run_label, run_label)
 
     payload = collector.to_dict()
     payload["meta"] = meta

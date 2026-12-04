@@ -4,12 +4,21 @@
 环境变量（KST = Kimi Serving Test）：
   KST_BASE_URL / KST_API_KEY / KST_MODEL
   KST_OFFICIAL_BASE_URL / KST_OFFICIAL_API_KEY / KST_OFFICIAL_MODEL（可选，用于 E6 官方基线对照）
+  KST_RUN_LABEL（可选，运行侧标签 vendor/official，拼入报告文件名与报告头）
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+
+# 运行侧标签 → 报告头展示文案（未知标签原样展示）
+RUN_LABEL_DISPLAY = {"vendor": "供应商", "official": "官方"}
+
+
+def safe_run_label(label: str | None) -> str:
+    """运行侧标签清洗为文件名安全段（空标签返回空串）。"""
+    return "".join(c if (c.isalnum() or c in "._-") else "_" for c in (label or ""))
 
 
 @dataclass
@@ -23,6 +32,7 @@ class Settings:
     timeout: float = 600.0          # 单请求读超时（秒）
     include_heavy: bool = False     # 是否运行重负载用例（#4 全量 131072 生成等）
     report_dir: str = "reports"
+    run_label: str = ""             # 运行侧标签（vendor/official），拼入报告文件名
 
     @property
     def chat_completions_url(self) -> str:
@@ -66,4 +76,5 @@ def from_pytest_config(config) -> Settings:
         timeout=float(opt("--timeout", "KST_TIMEOUT", 600.0) or 600.0),
         include_heavy=bool(config.getoption("--include-heavy")),
         report_dir=opt("--report-dir", "KST_REPORT_DIR", "reports") or "reports",
+        run_label=opt("--run-label", "KST_RUN_LABEL", "") or "",
     )
