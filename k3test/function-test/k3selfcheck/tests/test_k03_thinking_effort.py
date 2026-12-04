@@ -1,9 +1,10 @@
 """检查项#3 常驻思考与推理强度。
 
-K3.1-Pro 原厂公开契约为始终开启思考：不传 thinking 参数时 Chat 响应应含
-reasoning_content（硬）；thinking.type=enabled 应含；thinking.type=disabled 的
-接受/拒绝行为如实记录（soft，不把 HTTP 200 写成开关生效）；reasoning_effort
-low/high/max 三档应被接受（Chat）；Responses 用 reasoning.effort、Messages 用
+K3.1 官方契约（AGDC2-114，2026-12-03 官号实测）：不传 thinking 参数时默认开启
+思考，Chat 响应应含 reasoning_content（硬）；thinking.type=enabled 应含；
+thinking.type=disabled 生效关闭（官方行为 200 且无思考输出，探针 soft 如实记录
+对齐情况）；reasoning_effort low/high/max 三档应被接受（Chat），顶层非法枚举
+被静默忽略（200 照常开启）；Responses 用 reasoning.effort、Messages 用
 output_config.effort（协议开放时）。任务应有有效最终回答，只有思考不代表完成。
 """
 
@@ -49,7 +50,7 @@ def test_k03_thinking_enabled(client, rec):
 
 
 def test_k03_thinking_disabled_probe(client, rec):
-    """thinking.type=disabled 探针（soft）：如实记录接受/拒绝，不把 200 写成开关生效"""
+    """thinking.type=disabled 探针（soft）：官方行为为 200 且关闭（无思考输出），如实记录对齐情况"""
     req = {"model": client.model, "messages": _MESSAGES, "max_completion_tokens": 4096,
            "thinking": {"type": "disabled"}}
     r = client.chat(req)
@@ -60,18 +61,18 @@ def test_k03_thinking_disabled_probe(client, rec):
         "reasoning_chars": len(r.reasoning_content or ""),
     }
     if r.ok:
-        rec.check("disabled 被接受（HTTP 200 仅表示参数被接受，不证明关闭生效）",
+        rec.check("disabled 被接受（HTTP 200 与官方一致）",
                   True, "供应商接受 thinking.type=disabled；"
                         f"响应 reasoning_content 长度={len(r.reasoning_content or '')}"
-                        "（>0 说明思考实际未关闭）", soft=True)
+                        "（官方行为：200 且关闭，>0 说明思考未关闭）", soft=True)
         if r.reasoning_content:
-            rec.check("disabled 下仍输出思考（与'关闭'语义不一致，如实记录）",
+            rec.check("disabled 下仍输出思考（与官方'关闭'行为不一致，如实记录）",
                       False, f"reasoning_content 长度={len(r.reasoning_content)}，"
-                             "K3.1-Pro 为常驻思考模型，此结果符合原厂契约但需如实记录",
+                             "官方行为为 disabled 生效关闭（200 且无思考输出）",
                       soft=True)
     else:
-        rec.check("disabled 被拒绝（4xx 亦为合法行为，如实记录）",
-                  400 <= (r.status_code or 0) < 500,
+        rec.check("disabled 被拒绝（官方行为为 200 关闭，4xx/5xx 与官方不一致）",
+                  False,
                   f"status={r.status_code} err={r.error}", soft=True)
 
 
@@ -90,19 +91,20 @@ def test_k03_reasoning_effort_accepted(client, rec, effort):
 
 
 def test_k03_reasoning_effort_invalid(client, rec):
-    """reasoning_effort 非法枚举探针（soft）：如实记录接受/拒绝"""
+    """reasoning_effort 非法枚举探针（soft）：官方行为为 200 静默忽略、照常开启思考"""
     req = {"model": client.model, "messages": _MESSAGES, "max_completion_tokens": 512,
            "reasoning_effort": "ultra"}
     r = client.chat(req)
     rec.attach_result(req, r, client.chat_completions_url, client.masked_headers())
     if r.ok:
-        rec.check("非法枚举 reasoning_effort=ultra 被拒绝（4xx）",
-                  False, "供应商接受非法枚举值（HTTP 200 仅表示未校验，不证明生效）",
+        rec.check("非法枚举 reasoning_effort=ultra 被忽略（200 照常开启，与官方一致）",
+                  True, "供应商接受并忽略非法枚举值（官方行为：200 静默忽略、照常开启思考）",
                   soft=True)
     else:
-        rec.check("非法枚举 reasoning_effort=ultra 被拒绝（4xx）",
-                  400 <= (r.status_code or 0) < 500,
-                  f"status={r.status_code} err={r.error}", soft=True)
+        rec.check("非法枚举 reasoning_effort=ultra 被忽略（200 照常开启，与官方一致）",
+                  False,
+                  f"供应商返回 {r.status_code} 拒绝非法枚举"
+                  f"（官方行为：200 静默忽略、照常开启思考） err={r.error}", soft=True)
 
 
 def test_k03_responses_reasoning_effort(proto, rec):

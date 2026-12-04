@@ -1,15 +1,16 @@
 """3.1 Thinking控制：和官方模型对齐，按照要求通过指定参数来控制思考的开启和关闭。
 
-kimi-k3.1-pro 官方规格：thinking.type=enabled/disabled 均须支持，不传 thinking 时
-默认 enabled（disabled 仅作兼容）；thinking effort 支持 low / high / max 三档，
-默认 max，通过 thinking.effort 传参。
+kimi-k3.1 官方规格（AGDC2-114，2026-12-03 官号实测）：thinking.type=enabled/disabled
+均须支持，不传 thinking 时默认 enabled；disabled 生效关闭（200 且无思考输出）；
+思考档位 low/high/max 经顶层 reasoning_effort 传参，thinking.effort 嵌套形态非法
+（官号 400 拒绝）。
 """
 
 from __future__ import annotations
 
 import pytest
 
-from k3selfcheck.tests._common import expect_common_ok, send
+from k3selfcheck.tests._common import expect_4xx, expect_common_ok, send
 
 _MESSAGES = [{"role": "user", "content": "9.11 和 9.9 哪个大？简要回答。"}]
 _EFFORTS = ["low", "high", "max"]
@@ -49,11 +50,8 @@ def test_31_01_不传thinking默认enabled(client, rec):
 
 @pytest.mark.parametrize("effort", _EFFORTS)
 def test_31_01_thinking_effort官方三档(client, rec, effort):
-    """Thinking控制：thinking.effort 官方三档 low/high/max 均应被接受且含 reasoning_content（默认 max）"""
+    """Thinking控制：thinking.effort 嵌套形态非法（官号实测拒绝），low/high/max 三档取值均应返回 4xx"""
     req = {"model": client.model, "messages": _MESSAGES, "max_tokens": 4096,
            "thinking": {"type": "enabled", "effort": effort}}
     r = send(client, rec, req)
-    expect_common_ok(rec, r)
-    rec.extra["reasoning_chars"] = len(r.reasoning_content or "")
-    rec.expect(f"effort={effort} 含 reasoning_content", bool(r.reasoning_content),
-               f"reasoning_content 长度={len(r.reasoning_content or '')}")
+    expect_4xx(rec, f"thinking.effort={effort}（嵌套形态非法，官方拒绝）", r)
